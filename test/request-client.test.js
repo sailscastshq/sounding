@@ -989,3 +989,63 @@ test('createRequestClient can scope a client to http transport without changing 
     await close(server)
   }
 })
+
+test('createRequestClient scopes HTTP cookies by origin and lets explicit cookies win', async () => {
+  const requests = []
+  const sessions = []
+  const request = createRequestClient({
+    sails: {
+      session: {
+        generateNewSidCookie: () => 'sails.sid=signed',
+        parseSessionIdFromCookie: () => 'sid',
+        set(sid, session, done) {
+          sessions.push({ sid, session })
+          done()
+        },
+      },
+      config: {
+        sounding: { request: { transport: 'http', baseUrl: 'http://app.test' } },
+      },
+    },
+    async fetchImplementation(url, options) {
+      requests.push({ url, cookie: options.headers.get('cookie') })
+      const response = new Response('ok')
+
+      if (url === 'http://app.test/first') {
+        response.headers.append('set-cookie', 'locale=en; Path=/; HttpOnly')
+        response.headers.append('set-cookie', 'theme=dark; Path=/')
+      }
+
+      if (url === 'http://app.test/forget') {
+        response.headers.append('set-cookie', 'theme=; Expires=Thu, 01 Jan 1970 00:00:00 GMT')
+      }
+
+      return response
+    },
+  }).as({ id: 7 })
+
+  // Parallel first requests still share one session.
+  await Promise.all([request.get('/first'), request.get('/first')])
+  await request.get('/forget')
+  await request.get('http://app.test/absolute')
+  await request.get('https://elsewhere.test/')
+  await request.withHeaders({ cookie: 'mine=1' }).get('/explicit')
+  await request.withSession({ teamId: 2 }).get('/fresh')
+
+  assert.deepEqual(requests, [
+    { url: 'http://app.test/first', cookie: 'sails.sid=signed' },
+    { url: 'http://app.test/first', cookie: 'sails.sid=signed' },
+    { url: 'http://app.test/forget', cookie: 'sails.sid=signed; locale=en; theme=dark' },
+    { url: 'http://app.test/absolute', cookie: 'sails.sid=signed; locale=en' },
+    { url: 'https://elsewhere.test/', cookie: null },
+    { url: 'http://app.test/explicit', cookie: 'mine=1' },
+    { url: 'http://app.test/fresh', cookie: 'sails.sid=signed' },
+  ])
+  assert.deepEqual(
+    sessions.map(({ session }) => ({ userId: session.userId, teamId: session.teamId })),
+    [
+      { userId: 7, teamId: undefined },
+      { userId: 7, teamId: 2 },
+    ]
+  )
+})

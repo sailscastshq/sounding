@@ -30,6 +30,7 @@ The canonical Sails-native surface is:
 - browser smoke helpers can check one route or a route list with `smoke(['/pricing', '/contact'])`
 - mail assertions can check captured emails with `expect(mailbox).toHaveSentMail({ to, subject })` and `expect(mailbox.latest()).toHaveCtaUrl(/magic-link/)`
 - a trial can opt into stricter parity with `test('...', { transport: 'http' }, ...)`
+- HTTP request clients keep cookies like a browser would, and `request.as(actor)` or `withSession(...)` starts a real Sails session for them
 - upload trials use `FormData` over the HTTP transport so Sails can exercise real Skipper streams
 - independent trials can opt into concurrent execution with `test('...', { concurrent: true }, ...)` or `test.concurrent(...)`
 - any trial can also scope a request client with `sails.sounding.request.using('http')`
@@ -138,6 +139,39 @@ start while file streams are still arriving.
 Do not use the virtual transport for upload behavior. Virtual requests are still
 right for normal endpoints, JSON APIs, session assertions, redirects, and
 Inertia contracts, but real `req.file()` uploads are HTTP-only in Sails.
+
+## Authenticated HTTP trials
+
+Actors and password logins work the same way over HTTP as they do over the
+virtual transport:
+
+```js
+test(
+  'owner sees the dashboard over HTTP',
+  { transport: 'http', world: 'signed-in-user' },
+  async ({ request, expect }) => {
+    const response = await request.as('owner').get('/dashboard')
+
+    expect(response).toHaveStatus(200)
+  }
+)
+
+test(
+  'creator can log in with a password',
+  { transport: 'http', world: 'signed-in-user' },
+  async ({ auth, request, expect }) => {
+    await auth.request.withPassword('owner@example.com', { password: 'secret123' })
+
+    expect(await request.get('/dashboard')).toHaveStatus(200)
+  }
+)
+```
+
+Each trial starts with an empty cookie jar. `request` and `visit` share it, while
+`request.as(actor)` and `request.withSession(session)` start their own session.
+Cookies stay with the origin that set them, and an explicit `cookie` header
+replaces the jar for that request. If you pass `redirect: 'follow'`, cookies set
+by the intermediate redirects are not captured, so prefer the default.
 
 ## Project init
 

@@ -159,6 +159,70 @@ test('createAppManager can lift the real fixture app for HTTP request trials', a
   await runtime.lower()
 })
 
+test('HTTP request trials authenticate actors and keep login cookies', async (t) => {
+  const manager = createAppManager({
+    appPath: fixtureAppPath,
+  })
+  const handlers = []
+
+  t.after(async () => {
+    await manager.lower()
+  })
+
+  const runtime = await manager.runtime({ app: 'lift' })
+  const soundingTest = createTestApi({
+    runtime,
+    baseTest(_title, _options, handler) {
+      handlers.push(handler)
+    },
+  })
+  const options = { transport: 'http', world: 'signed-in-user' }
+
+  soundingTest('actor session', options, async ({ request, visit, world }) => {
+    const { email } = world.current.users.member
+
+    for (const client of [request.as('member'), request.as(email), visit.as('member')]) {
+      const response = await client.get('/dashboard')
+      assert.equal(response.status, 200)
+      assert.equal(response.data.email, email)
+    }
+
+    const overridden = await request.get('/dashboard', {
+      session: { user: { email: 'once@example.com' } },
+    })
+    assert.equal(overridden.data.email, 'once@example.com')
+    assert.equal((await request.get('/dashboard')).status, 401)
+  })
+
+  soundingTest('actor logout', options, async ({ request }) => {
+    const member = request.as('member')
+
+    assert.equal((await member.get('/dashboard')).status, 200)
+    assert.equal((await member.post('/logout')).status, 302)
+    assert.equal((await member.get('/dashboard')).status, 401)
+  })
+
+  soundingTest('password login', options, async ({ auth, request, visit, world }) => {
+    const { email } = world.current.users.member
+
+    assert.equal((await request.get('/dashboard')).status, 401)
+
+    const login = await auth.request.withPassword(email, { password: 'secret123' })
+    assert.equal(login.response.request.transport, 'http')
+
+    assert.equal((await request.get('/dashboard')).data.email, email)
+    assert.equal((await visit('/dashboard')).data.email, email)
+  })
+
+  soundingTest('next trial', options, async ({ request }) => {
+    assert.equal((await request.get('/dashboard')).status, 401)
+  })
+
+  for (const handler of handlers) {
+    await handler({})
+  }
+})
+
 test('test() auto-loads fixture worlds before request trials', async (t) => {
   const manager = createAppManager({
     appPath: fixtureAppPath,

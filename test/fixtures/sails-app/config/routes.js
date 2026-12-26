@@ -24,9 +24,17 @@ module.exports.routes = {
     req.session.user = {
       email,
     }
-    req.flash('info', `Welcome ${email}`)
+    req.flash?.('info', `Welcome ${email}`)
 
     return res.redirect('/dashboard')
+  },
+
+  'POST /logout': function logout(req, res) {
+    delete req.session.userId
+    delete req.session.user
+    res.clearCookie('sails.sid')
+
+    return res.redirect('/login')
   },
 
   'GET /dashboard': async function dashboard(req, res) {
