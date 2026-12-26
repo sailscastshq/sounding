@@ -50,6 +50,9 @@ Typical triggers:
   - `expect(page).toHaveInertiaProps({ 'stats.projects': 2 })`
   - `expect(page).toHaveNoInertiaErrors()`
   - `expect(page).toHaveInertiaPartialReload({ component, only })`
+- Outside browser trials, `visit()` returns a response. Read raw props from `response.data.props`, not `response.props`.
+- In `{ transport: 'http' }` trials, use the `request`, `visit`, or verb fixtures. `sails.sounding.request` keeps the configured default transport unless you call `.using('http')`.
+- In browser trials, `page.click('Save')` finds text and `page.fill('Email', value)` finds a label. Prefix selectors that do not start with an id, class, or attribute with `css=`, as in `page.click('css=form > button')`.
 - Treat worlds and actors as product language, not just setup helpers. Prefer `{ world: 'scenario-name' }` when a trial has one obvious setup scenario, and use manual `await world.use()` only when the trial needs dynamic setup or multiple worlds.
 - Function-based trait patches merge into the base record. Return only the fields the trait changes unless the trait genuinely needs to derive values from the base.
 - Prefer Sounding factories over repeated inline model creation. If more than one test file creates the same kind of record by hand, repeated uniqueness helpers, or repeated setup vocabulary, stop and add or reuse a `tests/factories` factory before writing more ad hoc setup.

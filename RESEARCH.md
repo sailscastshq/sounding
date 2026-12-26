@@ -504,7 +504,7 @@ That choice matters because it gives the framework one clear, readable style acr
 - `toHaveHeader()`
 - `toExit()`
 - `toBeInertiaPage()`
-- `toHaveProp()`
+- `toHaveInertiaProp()`
 - `toHaveValidationError()`
 - `toHaveSentMail()`
 
@@ -638,8 +638,8 @@ test('pricing page returns the correct component and props', async ({
   const page = await visit('/pricing')
 
   expect(page).toBeInertiaPage('billing/pricing')
-  expect(page).toHaveProp('plans')
-  expect(page).toHaveProp('auth.user', null)
+  expect(page).toHaveInertiaProp('plans')
+  expect(page).toHaveInertiaProp('auth.user', null)
 })
 ```
 
@@ -654,7 +654,7 @@ test('dashboard can reload only notifications', async ({ visit, expect }) => {
   })
 
   expect(page).toBeInertiaPage('dashboard/index')
-  expect(page).toHaveProp('notifications')
+  expect(page).toHaveInertiaProp('notifications')
 })
 ```
 
@@ -828,7 +828,7 @@ It must normalize responses well enough for:
 - `toHaveHeader()`
 - `toHaveJsonPath()`
 - `toBeInertiaPage()`
-- `toHaveProp()`
+- `toHaveInertiaProp()`
 
 #### 4. True HTTP/browser capability when parity matters
 

@@ -76,6 +76,15 @@ test('dashboard partial reload returns only notifications', async ({ visit, expe
 })
 ```
 
+Outside browser trials, `visit()` resolves to a response, not to the Inertia page
+itself. The page object is `response.data`, so read props directly from
+`response.data.props` when a matcher is not enough:
+
+```js
+const response = await visit('/dashboard')
+const [project] = response.data.props.projects
+```
+
 The default configuration story is intentionally calm:
 - Sounding only enables its hook in the environments listed under `sounding.environments`
 - the default is `['test']`, so non-test boot paths stay dark unless you opt in explicitly
@@ -100,6 +109,22 @@ module.exports.sounding = {
 ```
 
 If you intentionally want Sounding during another boot path, widen the list explicitly, for example `['test', 'console']` or `['test', 'production']`.
+
+## Choosing a transport
+
+`{ transport: 'http' }` applies to the `request`, `visit`, and verb helpers passed
+to the trial. `sails.sounding.request` keeps the configured default, which is
+virtual, so use the fixtures or pick the transport explicitly:
+
+```js
+test('pricing renders over HTTP', { transport: 'http' }, async ({ sails, get, expect }) => {
+  expect(await get('/pricing')).toHaveStatus(200)
+  expect(await sails.sounding.request.using('http').get('/pricing')).toHaveStatus(200)
+})
+```
+
+Virtual requests cannot render server-side views. If `res.view()` fails with
+"Not implemented in core yet", the request went through the virtual transport.
 
 ## Upload trials
 
@@ -631,14 +656,28 @@ await page.click('@send-link')
 ```
 
 Prefer test handles for controls whose visible copy may change, repeated UI, or
-elements that do not have a natural accessible label. Plain text and normal CSS
-selectors still work:
+elements that do not have a natural accessible label. Plain text and common CSS
+selectors work too:
 
 ```js
 await page.click('Email me a link')
 await page.click('#send-link')
 await page.fill('input[name="email"]', 'creator@example.com')
 ```
+
+Sounding treats a target as a selector only when it starts like one: `#id`,
+`.class`, `[attribute]`, `tag.class`, `tag#id`, `tag[attribute]`, `/xpath`, or a
+Playwright prefix such as `css=`, `text=`, or `role=`. Anything else is visible
+text for `click()` and a label for `fill()`, so `page.click('form > button')`
+waits for the text "form > button". Prefix other selectors with `css=`:
+
+```js
+await page.click('css=form > button')
+```
+
+The same rule applies the other way: text that starts like a selector, such as
+`example.com`, needs `text=example.com`. `select()` and `hover()` always take a
+test handle or selector.
 
 ### Host-aware browser visits
 
