@@ -42,6 +42,20 @@ Sounding also owns its own built-in world engine, so the same package can:
 - merge repeated builder `.with()` calls, with `.withOnly()` available when you want to use only the next overrides
 - capture outgoing mail by wrapping `sails.helpers.mail.send` and storing normalized messages in `sails.sounding.mailbox`
 
+`expect()` also covers plain values, and `.not` negates any of these matchers:
+
+| Kind | Matchers |
+| --- | --- |
+| Values | `toBe`, `toEqual`, `toContain`, `toMatch`, `toBeTruthy`, `toBeFalsy`, `toBeDefined` |
+| Numbers | `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual` |
+| Responses | `toHaveStatus`, `toHaveHeader`, `toRedirectTo`, `toHaveJsonPath`, `toBeInertiaPage` |
+
+```js
+expect(user.roles).not.toContain('admin')
+expect(response).not.toHaveHeader('x-powered-by')
+expect(invoice.total).toBeGreaterThan(0)
+```
+
 Request-level Inertia trials can assert page contracts without launching a browser:
 
 ```js
@@ -761,7 +775,7 @@ Supported browser expectations:
 | `expect(page).toSee(text)` | Assert page text is visible in the document text. |
 | `expect(page).not.toSee(text)` | Assert page text is absent. |
 | `expect(page).toHaveUrl(url)` | Assert the full URL, or path when the expected value starts with `/`. |
-| `expect(page).toHavePath(path)` | Assert path, query, and hash. |
+| `expect(page).toHavePath(path)` | Assert path, query, and hash. `toHaveUrl` and `toHavePath` also work with `.not`. |
 | `expect(page).toHaveTitle(title)` | Assert document title. |
 | `expect(page).toHaveNoJavascriptErrors()` | Fail on browser runtime errors. |
 | `expect(page).toHaveNoConsoleLogs()` | Fail on any console message, including `log`, `warn`, `info`, and `error`. |

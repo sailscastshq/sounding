@@ -127,6 +127,8 @@ const captured = mailbox.capture({
   ctaUrl: 'https://example.com/welcome',
 })
 createExpect(mailbox).toHaveSentCount(1)
+createExpect(2).toBeGreaterThan(1)
+createExpect([1]).not.toContain(2)
 createExpect(mailbox.latest()).toHaveCtaUrl(/welcome/)
 captured.subject?.toUpperCase()
 
