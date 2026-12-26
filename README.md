@@ -446,6 +446,35 @@ Use the warm default for most suites. When a trial mutates process-global app st
 const freshRuntime = await manager.runtime({ app: 'load', reload: true })
 ```
 
+### Ports and parallel test files
+
+Test files run in parallel processes, and every file with HTTP, socket, or
+browser trials lifts its own app. Sounding lifts on the port your app configures,
+for example in `config/env/test.js`. If another process already has that port, it
+lifts on a free port instead and updates `sails.config.port`. Request, socket,
+and browser helpers follow the actual port.
+
+Build absolute URLs from `sails.config.port` in code under test, because a
+hard-coded port may belong to another file's app. To always use a free port, set
+it to `0`:
+
+```js
+module.exports.sounding = {
+  app: {
+    liftOptions: {
+      port: 0,
+    },
+  },
+}
+```
+
+Sounding does not move an app whose port is set in `liftOptions`, or any app when
+`request.baseUrl`, `browser.baseUrl`, or `sockets.baseUrl` is configured. Those
+suites still fail when the port is taken, so run them with
+`--test-concurrency=1`.
+
+### Lifecycle diagnostics
+
 Lifecycle timings are available for diagnostics:
 
 ```js

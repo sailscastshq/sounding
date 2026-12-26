@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 
@@ -358,3 +359,88 @@ test('lower waits for an in-flight boot and propagates teardown errors after bot
   assert.equal(manager.lifecycle.load.status, 'idle')
   assert.equal(manager.lifecycle.lift.status, 'idle')
 })
+
+function createPortFixture(t, { port, sounding = {} }) {
+  const appPath = fs.mkdtempSync(path.join(os.tmpdir(), 'sounding-port-'))
+  t.after(() => fs.rmSync(appPath, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(appPath, 'config', 'env'), { recursive: true })
+  fs.writeFileSync(
+    path.join(appPath, 'config', 'env', 'test.js'),
+    `module.exports = { port: ${port} }\n`
+  )
+  fs.writeFileSync(
+    path.join(appPath, 'config', 'sounding.js'),
+    `module.exports.sounding = ${JSON.stringify({ datastore: 'inherit', ...sounding })}\n`
+  )
+
+  return createAppManager({
+    appPath,
+    SailsConstructor: require('sails').Sails,
+    liftOptions: {
+      globals: false,
+      log: { level: 'silent' },
+      loadHooks: ['moduleloader', 'userconfig', 'request', 'responses', 'http', 'sounding'],
+      hooks: { sounding: require('../index') },
+      datastores: { default: { adapter: 'unused' } },
+      routes: { 'GET /port': (req, res) => res.json({ port: req.socket.localPort }) },
+    },
+  })
+}
+
+async function occupyPort(t) {
+  const server = net.createServer()
+  await new Promise((resolve) => server.listen(0, resolve))
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  return server.address().port
+}
+
+test('lift moves to a free port when the configured port is taken', async (t) => {
+  const port = await occupyPort(t)
+  const managers = [createPortFixture(t, { port }), createPortFixture(t, { port })]
+  t.after(() => Promise.all(managers.map((manager) => manager.lower())))
+
+  const apps = await Promise.all(managers.map((manager) => manager.lift()))
+  const ports = apps.map((app) => app.config.port)
+
+  assert.equal(new Set([port, ...ports]).size, 3)
+
+  for (const app of apps) {
+    const response = await app.sounding.request.using('http').get('/port')
+    assert.equal(response.data.port, app.config.port)
+  }
+})
+
+test('lift keeps the configured port when it is free', async (t) => {
+  const probe = net.createServer()
+  await new Promise((resolve) => probe.listen(0, resolve))
+  const { port } = probe.address()
+  await new Promise((resolve) => probe.close(resolve))
+
+  const manager = createPortFixture(t, { port })
+  t.after(() => manager.lower())
+
+  const app = await manager.lift()
+  assert.equal(app.config.port, port)
+  assert.equal(app.hooks.http.server.address().port, port)
+})
+
+for (const [name, sounding] of [
+  ['liftOptions.port', (port) => ({ app: { liftOptions: { port } } })],
+  ['browser.baseUrl', (port) => ({ browser: { baseUrl: `http://127.0.0.1:${port}` } })],
+]) {
+  test(`lift does not move the app away from a port pinned by ${name}`, async (t) => {
+    const port = await occupyPort(t)
+    const manager = createPortFixture(t, { port, sounding: sounding(port) })
+
+    // Sails lowers itself and exits the process when its server cannot start.
+    const exit = t.mock.method(process, 'exit', () => {})
+    t.mock.method(console, 'log', () => {})
+    manager.lift().catch(() => {})
+
+    while (exit.mock.callCount() === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+
+    assert.deepEqual(exit.mock.calls[0].arguments, [1])
+  })
+}
