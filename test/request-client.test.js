@@ -101,6 +101,9 @@ test('virtual requests collect a large JSON response without hanging', { timeout
   assert.equal(response.raw.body, body)
   assert.equal(await response.text(), body)
   assert.deepEqual(await response.json(), payload)
+  assert.equal(response.raw.listenerCount('data'), 0)
+  assert.equal(response.raw.listenerCount('finish'), 0)
+  assert.doesNotThrow(() => response.raw.emit('error', new Error('late synthetic error')))
 })
 
 test('virtual requests drain large multi-chunk responses and decode once', { timeout: 3000 }, async () => {
@@ -132,6 +135,27 @@ test('virtual requests drain large multi-chunk responses and decode once', { tim
   assert.equal(response.data, undefined)
   assert.equal(response.body, bytes.toString())
   assert.equal(response.raw.body, bytes.toString())
+})
+
+test('virtual requests preserve empty bodies, status, headers and session state', async () => {
+  const sails = {
+    router: {
+      route(req, res) {
+        req.session.marker = 'saved'
+        res._clientRes.statusCode = 204
+        res._clientRes.headers = { 'x-fixture': 'empty' }
+        res._clientRes.end()
+      },
+    },
+  }
+  const response = await createRequestClient({ sails }).get('/empty')
+
+  assert.equal(response.status, 204)
+  assert.equal(response.header('x-fixture'), 'empty')
+  assert.equal(response.body, '')
+  assert.equal(response.raw.body, undefined)
+  assert.equal(response.data, undefined)
+  assert.equal(response.session.marker, 'saved')
 })
 
 test('virtual requests reject stream failures and premature close', { timeout: 3000 }, async () => {
