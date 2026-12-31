@@ -77,6 +77,105 @@ test('createRequestClient defaults to the Sails-native virtual transport', async
   assert.deepEqual(await response.json(), { ok: true })
 })
 
+test('virtual requests collect a large JSON response without hanging', { timeout: 3000 }, async () => {
+  const payload = { payload: 'x'.repeat(72000) }
+  const body = JSON.stringify(payload)
+  const sails = {
+    router: {
+      route(_req, res) {
+        res._clientRes.statusCode = 201
+        res._clientRes.statusMessage = 'Created'
+        res._clientRes.headers = {
+          'content-type': 'application/json; charset=utf-8',
+          'x-fixture': 'large-response',
+        }
+        res._clientRes.end(body)
+      },
+    },
+  }
+
+  const response = await createRequestClient({ sails }).get('/large')
+  assert.equal(response.status, 201)
+  assert.equal(response.statusText, 'Created')
+  assert.equal(response.header('x-fixture'), 'large-response')
+  assert.equal(response.raw.body, body)
+  assert.equal(await response.text(), body)
+  assert.deepEqual(await response.json(), payload)
+})
+
+test('virtual requests drain large multi-chunk responses and decode once', { timeout: 3000 }, async () => {
+  const { once } = require('node:events')
+  const bytes = Buffer.concat([
+    Buffer.alloc(72000, 0x61),
+    Buffer.from('🌊'),
+    Buffer.from([0x00, 0xff]),
+    Buffer.alloc(72000, 0x62),
+  ])
+  const sails = {
+    router: {
+      async route(_req, res) {
+        const stream = res._clientRes
+        stream.statusCode = 200
+        stream.headers = { 'content-type': 'application/octet-stream' }
+        // Split a UTF-8 character across writes and honor writable backpressure.
+        for (const chunk of [bytes.subarray(0, 72002), bytes.subarray(72002, 72006), bytes.subarray(72006)]) {
+          if (!stream.write(chunk)) await once(stream, 'drain')
+        }
+        stream.end()
+      },
+    },
+  }
+
+  const response = await createRequestClient({ sails }).get('/large-chunks')
+  assert.equal(response.status, 200)
+  assert.equal(response.header('content-type'), 'application/octet-stream')
+  assert.equal(response.data, undefined)
+  assert.equal(response.body, bytes.toString())
+  assert.equal(response.raw.body, bytes.toString())
+})
+
+test('virtual requests reject stream failures and premature close', { timeout: 3000 }, async () => {
+  const { EventEmitter } = require('node:events')
+  const failure = new Error('synthetic stream failure')
+  const sails = new EventEmitter()
+  sails.router = {
+    route(req, res) {
+      res._clientRes.write(Buffer.alloc(72000, 0x61))
+      res._clientRes.destroy(req.url === '/error' ? failure : undefined)
+    },
+  }
+  const request = createRequestClient({ sails })
+
+  await assert.rejects(request.get('/error'), (error) => {
+    assert.equal(error.code, 'E_SOUNDING_VIRTUAL_RESPONSE_STREAM')
+    assert.equal(error.cause, failure)
+    return true
+  })
+  assert.equal(sails.listenerCount('router:route'), 0)
+
+  await assert.rejects(request.get('/closed'), (error) => {
+    assert.equal(error.code, 'E_SOUNDING_VIRTUAL_RESPONSE_STREAM')
+    assert.equal(error.cause.code, 'ERR_STREAM_PREMATURE_CLOSE')
+    return true
+  })
+  assert.equal(sails.listenerCount('router:route'), 0)
+})
+
+test('virtual requests preserve synchronous routing errors and release tracking', async () => {
+  const { EventEmitter } = require('node:events')
+  const failure = new Error('synthetic router failure')
+  const sails = new EventEmitter()
+  sails.router = {
+    route() {
+      throw failure
+    },
+  }
+  const request = createRequestClient({ sails })
+
+  await assert.rejects(request.get('/throws'), failure)
+  assert.equal(sails.listenerCount('router:route'), 0)
+})
+
 test('request assertion failures include concise response diagnostics', () => {
   const response = normalizeResponse({
     raw: {},

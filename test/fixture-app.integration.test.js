@@ -28,7 +28,7 @@ function getFreePort() {
   })
 }
 
-test('createAppManager exercises a real Sails fixture app through the Sounding runtime', async (t) => {
+test('createAppManager exercises a real Sails fixture app through the Sounding runtime', { timeout: 15000 }, async (t) => {
   const manager = createAppManager({
     appPath: fixtureAppPath,
   })
@@ -52,6 +52,10 @@ test('createAppManager exercises a real Sails fixture app through the Sounding r
     environment: 'test',
     hookEnabled: true,
   })
+
+  const large = await booted.request.get('/api/large-response')
+  assert.equal(large.status, 200)
+  assert.deepEqual(large.data, { payload: 'x'.repeat(72000) })
 
   const login = await booted.request.post('/login', {
     email: 'ada@example.com',
@@ -133,6 +137,10 @@ test('createAppManager can lift the real fixture app for HTTP request trials', a
   assert.equal(health.status, 200)
   assert.equal(health.data.ok, true)
   assert.equal(health.session, undefined)
+
+  const large = await booted.request.using('http').get('/api/large-response')
+  assert.equal(large.status, 200)
+  assert.deepEqual(large.data, { payload: 'x'.repeat(72000) })
 
   const form = new FormData()
   form.append('displayName', 'Ada Lovelace')

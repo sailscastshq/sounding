@@ -18,6 +18,10 @@ module.exports.routes = {
     })
   },
 
+  'GET /api/large-response': function largeResponse(req, res) {
+    return res.json({ payload: 'x'.repeat(72000) })
+  },
+
   'POST /login': async function login(req, res) {
     const email = req.body.email
 
